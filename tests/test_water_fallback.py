@@ -307,10 +307,10 @@ def test_dry_fallback_does_not_accept_failed_clean_record():
     assert e.issue['message'].startswith('completion:')
 
 
-def test_real_robot_error_during_dry_fallback_still_aborts():
+def test_real_robot_error_during_dry_fallback_holds_without_commands():
     e,c,r,t=setup();shortage(t);dry_start(e,c,r,t)
-    step(e,c,r,t,error='problem')
-    assert e.fault and e.active['phase']=='aborting'
+    assert step(e,c,r,t,error='problem')==[]
+    assert e.fault and e.active['phase']!='aborting'
     assert e.jobs[0]['status']=='needs_action'
 
 

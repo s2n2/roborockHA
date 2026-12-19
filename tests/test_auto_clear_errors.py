@@ -2,7 +2,7 @@
 
 Dobby-level problems are logged, the room stays pending and the queue carries
 on. Only an error the Roborock itself reports pauses Dobby, and only until the
-vacuum clears it.
+vacuum clears it. 0.2.1: while it stands, Dobby sends the robot no commands.
 """
 import pytest
 from test_engine import setup, step, start, finish_record, Engine, m
@@ -94,16 +94,70 @@ def test_roborock_error_mirrors_and_clears_automatically_while_idle():
     assert e.fault == ''
 
 
-def test_roborock_error_mid_clean_docks_and_resumes_without_counting_failure():
+def jam(e, c, r, t):
+    """Mid-clean brush jam, as seen on 19 Dec: the robot stops in error."""
+    return step(e, c, r, t, vacuum='error', error='problem', error_raw='main_brush_jammed')
+
+
+def test_roborock_error_mid_clean_sends_no_commands_until_fixed():
     e, c, r, t = setup()
     start(e, c, r, t)
-    step(e, c, r, t, error='problem', error_raw='wheel_stuck')
-    assert e.fault and e.active['phase'] == 'aborting'
-    assert step(e, c, r, t) == [{'kind': 'dock'}]
+    assert jam(e, c, r, t) == []
+    assert 'main_brush_jammed' in e.fault and 'not sending' in e.wait_reason
+    assert e.active['phase'] == 'cleaning'
+    # Nothing moves the robot: not time passing, presence, the window closing
+    # or a pause entity. Any command would clear the jam and drive it off.
+    for values in ({'seconds': 3 * 3600}, {'home': True}, {'home': None},
+                   {'blockers': True}, {'seconds': 20 * 3600}):
+        assert step(e, c, r, t, **values) == []
+    assert e.active and e.active['phase'] == 'cleaning'
+
+
+def test_resumed_on_the_robot_carries_on_and_hold_time_is_not_counted():
+    e, c, r, t = setup()
+    start(e, c, r, t)
+    jam(e, c, r, t)
+    assert step(e, c, r, t, seconds=c['room_timeout']) == []
+    # The person clears the brush and presses resume on the robot.
+    assert step(e, c, r, t, vacuum='cleaning', error='ok', error_raw='none') == []
+    assert e.active['phase'] == 'cleaning' and 'resumed' in e.log[-1]['message']
+    assert step(e, c, r, t, seconds=60) == [] and e.active['phase'] == 'cleaning'
+
+
+def test_cleared_but_not_resumed_goes_home_and_room_stays_pending():
+    e, c, r, t = setup()
+    start(e, c, r, t)
+    jam(e, c, r, t)
+    # Cleared, robot left standing: a short grace period to press resume.
+    assert step(e, c, r, t, vacuum='idle', error='ok', error_raw='none') == []
+    assert 'giving it a moment' in e.wait_reason
+    assert step(e, c, r, t, seconds=m.HOLD_GRACE) == [{'kind': 'dock'}]
+    assert e.active['phase'] == 'aborting'
     step(e, c, r, t, vacuum='docked')
-    assert e.active is None and 'failed_attempts' not in pending(e)
-    assert step(e, c, r, t) == []
-    assert step(e, c, r, t, error='ok', error_raw='none')[0]['kind'] == 'set_mode'
+    assert e.active is None
+    kitchen = pending(e)
+    assert kitchen['status'] == 'needs_action' and 'failed_attempts' not in kitchen
+    assert not e.issue and step(e, c, r, t)[0]['kind'] == 'set_mode'
+
+
+def test_robot_put_back_on_dock_by_hand_keeps_room_pending():
+    e, c, r, t = setup()
+    start(e, c, r, t)
+    jam(e, c, r, t)
+    step(e, c, r, t, vacuum='docked', error='ok', error_raw='none')
+    step(e, c, r, t, seconds=m.HOLD_GRACE)
+    assert e.active is None and pending(e)['status'] == 'needs_action'
+
+
+def test_error_while_returning_home_stops_dock_commands():
+    e, c, r, t = setup()
+    start(e, c, r, t)
+    assert step(e, c, r, t, home=True) == [{'kind': 'dock'}]
+    assert e.active['phase'] == 'aborting'
+    step(e, c, r, t, vacuum='returning')
+    assert step(e, c, r, t, seconds=30, vacuum='error', error='problem', error_raw='wheel_stuck') == []
+    assert step(e, c, r, t, seconds=600) == []
+    assert step(e, c, r, t, vacuum='idle', error='ok', error_raw='none', seconds=30) == [{'kind': 'dock'}]
 
 
 def test_roborock_dock_error_pauses_and_clears():

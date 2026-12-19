@@ -17,6 +17,9 @@ MODES = {"vacuum", "vac_and_mop", "mop"}
 # the day (or until it is requested again) so one bad room cannot loop all night.
 RETRY_DELAY = 120
 MAX_ATTEMPTS = 3
+# After a Roborock error clears mid-job, give the person who fixed it this long
+# to resume the clean on the robot before Dobby sends it home.
+HOLD_GRACE = 60
 UNREPORTED = {"", "unknown", "unavailable", "none", "null"}
 DEFAULTS = {
     "vacuum_entity": "", "presence_entity": "", "mode_entity": "",
@@ -474,6 +477,39 @@ class Engine:
             self.fault = fault
         if self.active:
             a = self.active
+            if self.fault:
+                # A Roborock-reported error (brush jam, stuck, bin missing...)
+                # needs a person at the robot. Send it NOTHING: a dock or any
+                # other command clears the error on the robot and drives it
+                # off with the problem still there.
+                if a.get("proved") and t.get("vacuum") == "docked" and a["phase"] != "aborting":
+                    # The clean itself was confirmed; don't repeat the room.
+                    self._complete(now, note="dock service interrupted by a Roborock error")
+                    return []
+                if a.get("held_since") is None:
+                    a["held_since"] = now
+                a.pop("hold_cleared", None)
+                self.wait_reason = (self.fault + " - waiting for someone to fix the vacuum; "
+                                    "Dobby is not sending it any commands")
+                return []
+            if a.get("held_since") is not None:
+                # Time spent waiting on the person does not count against the room.
+                held_for = now - a.pop("held_since")
+                a["held"] = a.get("held", 0) + held_for
+                if a.get("phase_at") is not None:
+                    a["phase_at"] += held_for
+                a["hold_cleared"] = now
+            if a.get("hold_cleared") is not None and a["phase"] != "aborting":
+                if t.get("vacuum") == "cleaning":
+                    a.pop("hold_cleared")
+                    self.note("Vacuum resumed after its error; carrying on with " + a["name"], now)
+                elif now - a["hold_cleared"] < HOLD_GRACE:
+                    self.wait_reason = "Vacuum error cleared; giving it a moment in case it is resumed"
+                    return []
+                else:
+                    a.pop("hold_cleared")
+                    self.abort("Vacuum error cleared; returning to dock, room stays pending", now,
+                               keep_immediate=True)
             immediate = self.is_immediate(a["uid"])
             if a["phase"] != "aborting":
                 reason = ""
@@ -546,13 +582,13 @@ class Engine:
                     self.abort("Connection lost too long; room pending", now, failed=True)
                 return []
             a.pop("lost_since", None)
-            if t.get("error") != "ok" or self.fault:
-                # Roborock-level: pause until the vacuum clears it; not a Dobby failure.
+            if t.get("error") != "ok":
+                # The error READING is unavailable (a reported error is held
+                # above). Not a Dobby failure; the room stays pending.
                 if a.get("proved") and t.get("vacuum") == "docked":
-                    # The clean itself was confirmed; don't repeat the room.
-                    self._complete(now, note="dock service interrupted by a Roborock error")
+                    self._complete(now, note="error reading unavailable after a confirmed clean")
                     return []
-                self.abort(self.fault or "Vacuum error reading unavailable; room pending", now,
+                self.abort("Vacuum error reading unavailable; room pending", now,
                            keep_immediate=True)
                 return []
             # A tank can become empty just AFTER a successful wet clean. Accept
@@ -643,10 +679,10 @@ class Engine:
                 return [{"kind": "dock"}]
             if a["phase"] in ("starting", "cleaning", "verifying"):
                 self.wait_reason = "Cleaning " + a["name"]
-                if a["phase"] == "starting" and now - a["command_at"] > cfg["start_timeout"]:
+                if a["phase"] == "starting" and now - a["command_at"] - a.get("held", 0) > cfg["start_timeout"]:
                     self.abort("Dobby never confirmed cleaning; room pending", now, failed=True, keep_immediate=True)
                     return []
-                if now - a["command_at"] > cfg["room_timeout"]:
+                if now - a["command_at"] - a.get("held", 0) > cfg["room_timeout"]:
                     self.abort("Room time limit reached; room pending", now, failed=True, keep_immediate=True)
                     return []
                 if t.get("vacuum") == "docked" and a.get("seen_cleaning"):
