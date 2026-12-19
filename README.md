@@ -1,4 +1,15 @@
-# Dobby Scheduler 0.2.0
+# Dobby Scheduler 0.2.1
+
+## 0.2.1: hardware errors wait for a person
+
+When the vacuum itself reports an error mid-clean (brush jammed, wheel stuck,
+bin missing...), Dobby sends it no commands at all - not even "return to dock",
+which would clear the error on the robot and drive it off with the problem
+still there. It waits until someone fixes the robot. If they resume the clean
+on the robot, Dobby carries on with the room. If they just clear the error,
+Dobby waits a minute, then sends it home and keeps the room pending. Time spent
+waiting does not count against the room's time limit. Nothing needs clicking
+in Home Assistant.
 
 ## 0.2.0: no blocking errors
 

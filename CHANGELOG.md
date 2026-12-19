@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 - Hardware errors wait for a person
+
+- When the Roborock reports an error during a job (for example
+  `main_brush_jammed`), Dobby no longer sends it to the dock. A dock command
+  cleared the error on the robot and drove it off still jammed, and 0.2.0 then
+  restarted the room. Dobby now sends no commands while the error stands;
+  presence, window and pause rules wait too.
+- When the error clears: if the robot is cleaning again (resumed on the robot),
+  Dobby carries on with the room. Otherwise it waits 60 seconds, then docks and
+  keeps the room pending. This is not counted as a failed attempt.
+- Time held on a Roborock error is excluded from the start and room time limits.
+- A dock command already in progress stops being repeated if the robot reports
+  an error on the way home.
+
 ## 0.2.0 - No blocking errors
 
 - No error needs acknowledging any more. The latched fault and the
