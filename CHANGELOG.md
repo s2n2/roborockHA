@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2 - Other vacuum commands during a job
+
+- Fixed an error introduced in 0.2.0: when another Home Assistant command moved
+  the vacuum during Dobby's job, the handler crashed and Dobby did not notice.
+  It now docks, keeps the room pending and carries on after about two minutes.
+- Commands sent while someone is fixing a Roborock error no longer interrupt
+  the job, so the clean can also be resumed from Home Assistant.
+
 ## 0.2.1 - Hardware errors wait for a person
 
 - When the Roborock reports an error during a job (for example

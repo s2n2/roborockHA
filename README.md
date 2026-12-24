@@ -1,4 +1,4 @@
-# Dobby Scheduler 0.2.1
+# Dobby Scheduler 0.2.2
 
 ## 0.2.1: hardware errors wait for a person
 
