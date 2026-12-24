@@ -305,7 +305,10 @@ class DobbyController:
 
     async def _external_interference(self):
         async with self.lock:
-            self.engine.abort("Another Home Assistant command interrupted the job", time.time(), latch=True)
+            active = self.engine.active or {}
+            if active.get("held_since") is not None or active.get("hold_cleared") is not None:
+                return  # Someone is fixing a robot error; let them resume or dock it.
+            self.engine.abort("Another Home Assistant command interrupted the job", time.time(), failed=True)
             await self.persist()
         self.kick()
 
